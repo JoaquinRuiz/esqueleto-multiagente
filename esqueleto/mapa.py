@@ -1,6 +1,9 @@
-"""Agente de mapa: propone el libro y el capítulo que continúan una pieza, con su confianza. Por debajo del umbral, nada.
+"""Agente de mapa: propone hasta dos libros y capítulos que continúan una pieza, con su confianza. Por debajo del
+umbral, nada.
 
-Los capítulos se embeben una vez: la caché va por huella del texto, así que solo se vuelve a embeber lo que cambia.
+Cada capítulo se parte en trozos de unas 200 palabras y la nota de un capítulo es la de su trozo más cercano a la pieza,
+así que un capítulo largo no se diluye. De cada libro sale su mejor trozo, y de ahí las dos mejores propuestas.
+Los trozos se embeben una vez: la caché va por huella del texto, así que solo se vuelve a embeber lo que cambia.
 UMBRAL vale None hasta calibrarlo con piezas cuyo libro ya sabes; sin umbral, el mapa no propone nada.
 """
 
@@ -9,9 +12,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 
-from esqueleto.modelos import Capitulo, Libro, Nada, Pieza, Propuesta, Trozo
+from esqueleto.modelos import Libro, Nada, Pieza, Propuesta, Propuestas, Trozo
 
 UMBRAL: float | None = None
+PALABRAS_TROZO = 200
+PROPUESTAS = 2
 _embeber: Callable[[str], list[float]] | None = None
 
 
@@ -59,18 +64,18 @@ def coseno(a: Sequence[float], b: Sequence[float]) -> float:
     return sum(x * y for x, y in zip(a, b)) / (na * nb)
 
 
-def mapear(pieza: Pieza, capitulos: list[Capitulo]) -> Propuesta | None:
+def mapear(pieza: Pieza, trozos: list[Trozo]) -> list[Propuesta]:
     if UMBRAL is None:
-        return None                                  # sin calibrar, no propone nada
-    if not capitulos:
-        return None
+        return []                                    # sin calibrar, no propone nada
     v = embeber(pieza.texto)                         # bge-m3 con Ollama, en local
-    cap = max(capitulos, key=lambda c: coseno(v, c.vector))
-    nota = coseno(v, cap.vector)
-    if nota < UMBRAL:
-        return None                                  # mejor callar que proponer mal
-    return Propuesta(pieza=pieza.id, libro=cap.libro,
-                     capitulo=cap.id, confianza=nota)
+    mejor: dict[str, tuple[float, Trozo]] = {}
+    for t in trozos:                                 # trozos de 200 palabras
+        nota = coseno(v, vector_de(t))
+        if nota >= UMBRAL and nota > mejor.get(t.libro, (0.0, t))[0]:
+            mejor[t.libro] = (nota, t)               # el mejor trozo de cada libro
+    top = sorted(mejor.values(), key=lambda x: x[0], reverse=True)[:PROPUESTAS]
+    return [Propuesta(pieza=pieza.id, libro=t.libro, capitulo=t.capitulo,
+                      confianza=nota) for nota, t in top]
 
 
 def vector_de(trozo: Trozo) -> list[float]:          # solo se embebe lo que cambia
@@ -79,18 +84,19 @@ def vector_de(trozo: Trozo) -> list[float]:          # solo se embebe lo que cam
     return v
 
 
-def preparar(libros: list[Libro]) -> list[Capitulo]:
-    """Los capítulos de todos los libros, cada uno con su vector (de la caché si ya estaba)."""
+def trocear(libros: list[Libro], palabras: int = PALABRAS_TROZO) -> list[Trozo]:
+    """Cada capítulo, en trozos de `palabras` palabras. El título va delante del primero."""
     salida = []
     for libro in libros:
         for cap in libro.capitulos:
-            texto = f"{cap.titulo}\n\n{cap.texto}".strip()
-            salida.append(cap.model_copy(update={"libro": libro.id, "vector": vector_de(Trozo(texto=texto))}))
+            todas = f"{cap.titulo}\n\n{cap.texto}".split()
+            for i in range(0, len(todas), palabras):
+                salida.append(Trozo(libro=libro.id, capitulo=cap.id, texto=" ".join(todas[i:i + palabras])))
     return salida
 
 
 def calibrar(notas: list[tuple[float, bool]]) -> float | None:
-    """Con piezas de libro conocido: (nota del mejor capítulo, si era el bueno). Elige el umbral que más aciertos da
+    """Con piezas de libro conocido: (nota de la mejor propuesta, si era la buena). Elige el umbral que más aciertos da
     con menos errores, contando un error como dos aciertos: mejor callar que proponer mal."""
     if not notas:
         return None
@@ -105,17 +111,17 @@ def calibrar(notas: list[tuple[float, bool]]) -> float | None:
 
 
 class Mapa:
-    """El agente: con los capítulos ya preparados, una propuesta por pieza o Nada."""
+    """El agente: con los libros troceados, las propuestas de cada pieza o Nada."""
 
     nombre = "mapa"
 
     def __init__(self, libros: list[Libro]):
-        self.libros = libros
-        self._capitulos: list[Capitulo] | None = None
+        self.trozos = trocear(libros)
 
-    def ejecutar(self, entrada: Pieza) -> Propuesta | Nada:
+    def ejecutar(self, entrada: Pieza) -> Propuestas | Nada:
         if UMBRAL is None:
             return Nada(motivo="sin umbral calibrado")
-        if self._capitulos is None:
-            self._capitulos = preparar(self.libros)
-        return mapear(entrada, self._capitulos) or Nada(motivo=f"nada llega al umbral {UMBRAL:.2f}")
+        propuestas = mapear(entrada, self.trozos)
+        if not propuestas:
+            return Nada(motivo=f"nada llega al umbral {UMBRAL:.2f}")
+        return Propuestas(pieza=entrada.id, propuestas=propuestas)

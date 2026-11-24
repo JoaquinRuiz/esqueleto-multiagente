@@ -24,10 +24,12 @@ def cargar(libros: list[Libro], registro: dict[str, dict[str, str]]) -> None:
             REGISTRO[(libro, canal)] = url
 
 
-def para(libro: Libro | str, canal: str) -> str:
-    """El enlace del registro, o "" si ese libro no lleva enlace en ese canal."""
+def para(libro: Libro | str | None, canal: str) -> str | None:
+    """El enlace del registro, o None sin libro o si ese libro no lleva enlace en ese canal."""
+    if libro is None:
+        return None
     clave = libro.id if isinstance(libro, Libro) else libro
-    return REGISTRO.get((clave, canal), "")
+    return REGISTRO.get((clave, canal))
 
 
 def huecos(canales: list[str]) -> list[tuple[str, str]]:

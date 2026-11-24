@@ -55,10 +55,11 @@ def largo_x(texto: str) -> int:
 
 # ---- las cuatro reglas de ejemplo ----
 
-def enlace_exacto(b: Borrador) -> str | None:         # la regla que faltaba
-    for libro in libros_nombrados(b.texto):           # por título corto o alias
-        if enlaces.para(libro, b.canal) not in b.texto:
-            return f"nombra «{libro.corto}» sin su enlace"
+def enlace_exacto(b: Borrador) -> str | None:          # la regla que faltaba
+    for libro in libros_nombrados(b.texto):            # por título corto o alias
+        enlace = enlaces.para(libro, b.canal)
+        if enlace and enlace not in b.texto:           # sin enlace en el canal, no se exige
+            return "falta el enlace del registro, tal cual, del libro que nombras"
     return None
 
 

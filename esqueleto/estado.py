@@ -2,9 +2,10 @@
 
 Tablas:
 - piezas: lo que trae la ingesta, con la misma id cada vez (upsert).
-- lecturas: cuándo se leyó cada fuente por última vez.
 - rastro: qué salida dio cada agente para cada entrada. Es lo que hace que un paso no repita trabajo.
-- borradores y movimientos: la cola, con cada cambio de estado apuntado para poder deshacerlo.
+- borradores y movimientos: la cola, con cada cambio de estado que hace una persona apuntado para poder deshacerlo.
+  Estados: espera (el paquete espera sitio en la cola), pendiente, aprobado y descartado. Publicar no es un estado:
+  es la url que se apunta en un aprobado.
 - llamadas: cada llamada a un modelo, con su canal, su intento, lo que tardó, los tokens y el coste.
 - vectores: la caché de embeddings por huella.
 """
@@ -26,15 +27,14 @@ CREATE TABLE IF NOT EXISTS piezas (
     id TEXT PRIMARY KEY, tipo TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, url TEXT NOT NULL,
     actualizado TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS lecturas (fuente TEXT PRIMARY KEY, momento TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rastro (
     agente TEXT NOT NULL, entrada TEXT NOT NULL, tipo TEXT NOT NULL, salida TEXT NOT NULL, momento TEXT NOT NULL,
     PRIMARY KEY (agente, entrada)
 );
 CREATE TABLE IF NOT EXISTS borradores (
     id INTEGER PRIMARY KEY, pieza TEXT NOT NULL, canal TEXT NOT NULL, texto TEXT NOT NULL, libro TEXT,
-    estado TEXT NOT NULL CHECK (estado IN ('pendiente', 'aprobado', 'publicado', 'descartado')),
-    url TEXT NOT NULL DEFAULT '', creado TEXT NOT NULL
+    estado TEXT NOT NULL CHECK (estado IN ('espera', 'pendiente', 'aprobado', 'descartado')),
+    marca TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', creado TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS movimientos (
     id INTEGER PRIMARY KEY, borrador INTEGER NOT NULL REFERENCES borradores(id), de TEXT NOT NULL, a TEXT NOT NULL,
@@ -48,9 +48,6 @@ CREATE TABLE IF NOT EXISTS llamadas (
 );
 CREATE TABLE IF NOT EXISTS vectores (huella TEXT PRIMARY KEY, vector TEXT NOT NULL);
 """
-
-NUNCA = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
 
 def ahora() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -71,31 +68,23 @@ class Estado:
     # ---- ingesta ----
 
     def upsert(self, pieza: Pieza) -> int:
-        """Misma id, misma fila. Devuelve 1 si la pieza es nueva y 0 si ya estaba."""
-        nueva = self.con.execute("SELECT 1 FROM piezas WHERE id = ?", (pieza.id,)).fetchone() is None
+        """Misma id, misma fila. Devuelve 1 si la pieza es nueva o ha cambiado y 0 si ya estaba igual."""
+        f = self.con.execute("SELECT tipo, titulo, texto, url FROM piezas WHERE id = ?", (pieza.id,)).fetchone()
+        if f is not None and tuple(f) == (pieza.tipo, pieza.titulo, pieza.texto, pieza.url):
+            return 0
         with self.con:
             self.con.execute(
                 """INSERT INTO piezas (id, tipo, titulo, texto, url, actualizado) VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT (id) DO UPDATE SET tipo = excluded.tipo, titulo = excluded.titulo,
                    texto = excluded.texto, url = excluded.url, actualizado = excluded.actualizado""",
                 (pieza.id, pieza.tipo, pieza.titulo, pieza.texto, pieza.url, ahora()))
-        return int(nueva)
+        return 1
 
     def pieza(self, id_: str) -> Pieza:
         f = self.con.execute("SELECT id, tipo, titulo, texto, url FROM piezas WHERE id = ?", (id_,)).fetchone()
         if f is None:
             raise KeyError(f"No hay ninguna pieza {id_}")
         return Pieza(**dict(f))
-
-    def ultima_lectura(self, fuente) -> datetime:
-        f = self.con.execute("SELECT momento FROM lecturas WHERE fuente = ?", (_nombre(fuente),)).fetchone()
-        return datetime.fromisoformat(f[0]) if f else NUNCA
-
-    def marcar_lectura(self, fuente, momento: datetime) -> None:
-        with self.con:
-            self.con.execute("INSERT INTO lecturas (fuente, momento) VALUES (?, ?) "
-                             "ON CONFLICT (fuente) DO UPDATE SET momento = excluded.momento",
-                             (_nombre(fuente), momento.isoformat(timespec="seconds")))
 
     # ---- el paso ----
 
@@ -126,18 +115,20 @@ class Estado:
     # ---- la cola ----
 
     def encolar(self, borrador: Borrador) -> Borrador:
+        """Entra en espera; cola.promover lo pasa a pendiente, con todo su paquete, cuando hay sitio."""
         with self.con:
             cur = self.con.execute(
-                "INSERT INTO borradores (pieza, canal, texto, libro, estado, creado) VALUES (?, ?, ?, ?, 'pendiente', ?)",
-                (borrador.pieza, borrador.canal, borrador.texto, borrador.libro, ahora()))
-        return borrador.model_copy(update={"id": cur.lastrowid, "estado": "pendiente"})
+                "INSERT INTO borradores (pieza, canal, texto, libro, estado, marca, creado) "
+                "VALUES (?, ?, ?, ?, 'espera', ?, ?)",
+                (borrador.pieza, borrador.canal, borrador.texto, borrador.libro, borrador.marca, ahora()))
+        return self.borrador(cur.lastrowid)
 
     def borrador(self, id_: int) -> Borrador:
         f = self.con.execute("SELECT * FROM borradores WHERE id = ?", (id_,)).fetchone()
         if f is None:
             raise KeyError(f"No hay ningún borrador {id_}")
         return Borrador(id=f["id"], pieza=f["pieza"], canal=f["canal"], texto=f["texto"], libro=f["libro"],
-                        estado=f["estado"])
+                        estado=f["estado"], marca=f["marca"], url=f["url"])
 
     def borradores(self, estado: str | None = None) -> list[Borrador]:
         sql, args = "SELECT id FROM borradores", ()
@@ -145,15 +136,27 @@ class Estado:
             sql, args = sql + " WHERE estado = ?", (estado,)
         return [self.borrador(i) for (i,) in self.con.execute(sql + " ORDER BY id", args).fetchall()]
 
-    def mover(self, borrador: Borrador, estado: str, url: str = "") -> Borrador:
+    def mover(self, borrador: Borrador, estado: str) -> Borrador:
         """Cambia el estado de un borrador y lo apunta en movimientos, para poder deshacerlo."""
         actual = self.borrador(borrador.id)
         with self.con:
-            self.con.execute("UPDATE borradores SET estado = ?, url = CASE WHEN ? != '' THEN ? ELSE url END WHERE id = ?",
-                             (estado, url, url, borrador.id))
+            self.con.execute("UPDATE borradores SET estado = ? WHERE id = ?", (estado, borrador.id))
             self.con.execute("INSERT INTO movimientos (borrador, de, a, momento) VALUES (?, ?, ?, ?)",
                              (borrador.id, actual.estado, estado, ahora()))
         return self.borrador(borrador.id)
+
+    def cambiar(self, borrador: Borrador, **campos: str) -> Borrador:
+        """Cambia texto, marca o url sin tocar el estado."""
+        assert set(campos) <= {"texto", "marca", "url"}, campos
+        with self.con:
+            for campo, valor in campos.items():
+                self.con.execute(f"UPDATE borradores SET {campo} = ? WHERE id = ?", (valor, borrador.id))
+        return self.borrador(borrador.id)
+
+    def paquetes(self, estado: str) -> list[str]:
+        """Las piezas con algún borrador en ese estado, de la más antigua a la más nueva: un paquete por pieza."""
+        return [p for (p,) in self.con.execute(
+            "SELECT pieza FROM borradores WHERE estado = ? GROUP BY pieza ORDER BY MIN(id)", (estado,))]
 
     def ultimo_movimiento(self, id_: int) -> sqlite3.Row | None:
         return self.con.execute("SELECT * FROM movimientos WHERE borrador = ? ORDER BY id DESC LIMIT 1", (id_,)).fetchone()
@@ -182,7 +185,3 @@ class Estado:
     def guardar_vector(self, huella: str, vector: list[float]) -> None:
         with self.con:
             self.con.execute("INSERT OR REPLACE INTO vectores (huella, vector) VALUES (?, ?)", (huella, json.dumps(vector)))
-
-
-def _nombre(fuente) -> str:
-    return fuente if isinstance(fuente, str) else getattr(fuente, "nombre", type(fuente).__name__)

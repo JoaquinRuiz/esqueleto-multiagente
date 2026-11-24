@@ -19,7 +19,10 @@ class Pieza(BaseModel):             # lo que sale de la ingesta
 
 
 class Trozo(BaseModel):
-    """Un pedazo de texto que se embebe. La huella dice si ya está embebido: mismo texto, misma huella."""
+    """Unas 200 palabras de un capítulo: es lo que embebe el mapa. La huella dice si ya está embebido (mismo texto,
+    misma huella), así que solo se vuelve a embeber lo que cambia."""
+    libro: str
+    capitulo: int
     texto: str
 
     @property
@@ -32,7 +35,6 @@ class Capitulo(BaseModel):
     libro: str
     titulo: str
     texto: str = ""
-    vector: list[float] = Field(default_factory=list, repr=False)
 
 
 class Libro(BaseModel):
@@ -53,14 +55,29 @@ class Propuesta(BaseModel):
     confianza: float
 
 
+class Propuestas(BaseModel):
+    """La salida del mapa para una pieza: como mucho dos, el mejor capítulo de cada libro, de más a menos confianza."""
+    pieza: str
+    propuestas: list[Propuesta] = Field(default_factory=list)
+
+
 class Borrador(BaseModel):
-    """Lo que redacta el modelo para un canal. El modelo solo escribe `texto`; el resto lo pone el código."""
+    """Lo que redacta el modelo para un canal. El modelo solo escribe `texto`; el resto lo pone el código.
+
+    `marca` es «necesita mano» cuando el guardián lo bloqueó en los tres intentos: entra en la cola igual, para que lo
+    arregles tú. `url` es dónde lo publicaste, que se apunta después de aprobarlo.
+    """
     texto: str
     canal: str = ""
     pieza: str = ""
     libro: str | None = None
     id: int | None = None
-    estado: str = "pendiente"
+    estado: str = "espera"
+    marca: str = ""
+    url: str = ""
+
+    def marcar(self, marca: str) -> Borrador:
+        return self.model_copy(update={"marca": marca})
 
 
 class Veredicto(BaseModel):
@@ -72,7 +89,7 @@ class Veredicto(BaseModel):
 
 
 class Paquete(BaseModel):
-    """Lo que deja el atomizador de una pieza: un borrador por canal y los canales que no salieron."""
+    """Lo que deja el atomizador de una pieza: un borrador por canal y los canales que se saltaron, con el motivo."""
     pieza: str
     borradores: list[Borrador] = Field(default_factory=list)
     no_salieron: dict[str, list[str]] = Field(default_factory=dict)

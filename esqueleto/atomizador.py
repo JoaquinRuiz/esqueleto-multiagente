@@ -2,26 +2,22 @@
 
 El enlace lo pone el código (enlaces.para); el modelo solo redacta. Cada borrador pasa por el guardián antes de salir:
 si lo bloquea, los motivos vuelven al modelo en el intento siguiente, y si el JSON no valida, también. Como mucho tres
-llamadas por canal; si ninguna sale, NoSalio con los últimos motivos.
+llamadas por canal. Si las tres salen bloqueadas, el último borrador va a la cola marcado «necesita mano», para que lo
+arregle una persona; si ninguna devuelve un JSON válido, el canal se salta.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from esqueleto import enlaces
+from esqueleto import cola, enlaces
 from esqueleto.guardian import REGLAS, revisar
 from esqueleto.modelos import Borrador, Libro, Paquete, Pieza
 from esqueleto.proveedores import Proveedor, SalidaInvalida
 
 INTENTOS = 3
 CANALES = ["x", "linkedin"]
-
-
-class NoSalio(Exception):
-    def __init__(self, canal: str, motivos: list[str]):
-        super().__init__(f"{canal}: no salió en {INTENTOS} intentos ({'; '.join(motivos)})")
-        self.canal, self.motivos = canal, motivos
+NECESITA_MANO = "necesita mano"
 
 
 @dataclass
@@ -60,27 +56,29 @@ def corregir(motivos: list[str]) -> str:
 
 
 def atomizar(pieza: Pieza, canal: str, libro: Libro | None,
-             proveedor: Proveedor) -> Borrador:
-    enlace = enlaces.para(libro, canal) if libro else None   # lo pone el código
-    prompt = PLANTILLAS[canal].format(pieza=pieza, enlace=enlace, libro=libro)
-    motivos: list[str] = []
-    for _ in range(INTENTOS):                         # de 1 a 3 llamadas por canal
+             proveedor: Proveedor) -> Borrador | None:
+    prompt = PLANTILLAS[canal].format(pieza=pieza, enlace=enlaces.para(libro, canal), libro=libro)
+    motivos, ultimo = [], None                       # el enlace lo pone el código
+    for _ in range(INTENTOS):                        # de 1 a 3 llamadas por canal
         try:
             borrador = proveedor.generar(prompt + corregir(motivos), esquema=Borrador)
         except SalidaInvalida as e:
-            motivos.append(f"el JSON no valida: {e}")  # va con lo que hubiera
+            motivos.append(f"el JSON no valida: {e}") # va con lo que hubiera
             continue
         borrador = borrador.model_copy(update={"canal": canal, "pieza": pieza.id,
                                                "libro": libro.id if libro else None})
-        veredicto = revisar(borrador, REGLAS)          # el guardián, dentro del bucle
+        veredicto = revisar(borrador, REGLAS)         # el guardián, dentro del bucle
         if veredicto.estado != "bloqueado":
             return borrador
-        motivos = veredicto.motivos                    # se los devuelvo al modelo
-    raise NoSalio(canal, motivos)
+        motivos, ultimo = veredicto.motivos, borrador # se los devuelvo al modelo
+    if ultimo is None:
+        return None                                   # ningún JSON válido: se salta el canal
+    return ultimo.marcar(NECESITA_MANO)               # a la cola, para que lo arregle yo
 
 
 class Atomizador:
-    """El agente: el paquete de una pieza. Lo que sale va a la cola; lo que no, queda en el paquete con sus motivos."""
+    """El agente: el paquete de una pieza. Sus borradores entran en la cola en espera y pasan a pendiente cuando hay
+    sitio (cola.promover); los canales que se saltan quedan en el paquete con el motivo."""
 
     nombre = "atomizador"
 
@@ -90,8 +88,8 @@ class Atomizador:
     def libro_de(self, pieza: Pieza) -> Libro | None:
         """El libro que propuso el mapa para esta pieza, si propuso alguno."""
         hecho = self.estado.salida("mapa", pieza.id)
-        if hecho and hecho[0] == "Propuesta":
-            return enlaces.LIBROS.get(hecho[1]["libro"])
+        if hecho and hecho[0] == "Propuestas" and hecho[1]["propuestas"]:
+            return enlaces.LIBROS.get(hecho[1]["propuestas"][0]["libro"])   # la de más confianza
         return None
 
     def ejecutar(self, entrada: Pieza) -> Paquete:
@@ -100,8 +98,10 @@ class Atomizador:
         for canal in self.canales:
             if hasattr(self.proveedor, "canal"):
                 self.proveedor.canal = canal               # para la medición por llamada
-            try:
-                paquete.borradores.append(self.estado.encolar(atomizar(entrada, canal, libro, self.proveedor)))
-            except NoSalio as e:
-                paquete.no_salieron[canal] = e.motivos
+            borrador = atomizar(entrada, canal, libro, self.proveedor)
+            if borrador is None:
+                paquete.no_salieron[canal] = [f"ningún intento de {INTENTOS} devolvió un JSON válido"]
+            else:
+                paquete.borradores.append(self.estado.encolar(borrador))
+        cola.promover(self.estado)
         return paquete

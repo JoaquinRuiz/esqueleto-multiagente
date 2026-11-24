@@ -2,7 +2,9 @@
 
     uv run esqueleto todo            # ingerir, mapear y atomizar
     uv run esqueleto cola            # lo pendiente
+    uv run esqueleto editar 3 "texto nuevo"   # sobre todo para lo que llega «necesita mano»
     uv run esqueleto aprobar 3       # copia el texto (o abre la PR) y lo marca aprobado
+    uv run esqueleto publicado 3 https://x.com/yo/status/1   # apunta dónde lo publicaste
     uv run esqueleto deshacer 3
     uv run esqueleto informe
     uv run esqueleto diaria          # lo que lanzarías cada mañana con launchd o cron
@@ -51,6 +53,7 @@ def montar(cfg: dict) -> Estado:
     mapa.usar(emb, m.get("umbral"), estado)
     cola.usar(estado)
     cola.REPO_GITHUB = cfg.get("cola", {}).get("repo_github", "")
+    cola.MAXIMO_PAQUETES = cfg.get("cola", {}).get("maximo_paquetes", cola.MAXIMO_PAQUETES)
     return estado
 
 
@@ -66,9 +69,10 @@ def main(argv: list[str] | None = None) -> None:
         sub.add_parser(orden)
     for orden in ("aprobar", "descartar", "deshacer"):
         sub.add_parser(orden).add_argument("id", type=int)
-    pub = sub.add_parser("publicado")
-    pub.add_argument("id", type=int)
-    pub.add_argument("url")
+    for orden, extra in (("publicado", "url"), ("editar", "texto")):
+        s = sub.add_parser(orden)
+        s.add_argument("id", type=int)
+        s.add_argument(extra)
     a = ap.parse_args(argv)
 
     config.cargar_env()
@@ -78,7 +82,7 @@ def main(argv: list[str] | None = None) -> None:
     canales = cfg.get("atomizador", {}).get("canales")
 
     def hacer_ingerir():
-        print(f"Ingesta: {ingerir(fuentes(cfg), estado)} piezas nuevas")
+        print(f"Ingesta: {ingerir(fuentes(cfg), estado)} piezas nuevas o cambiadas")
 
     def hacer_mapear():
         paso(Mapa(libros), estado)
@@ -88,7 +92,8 @@ def main(argv: list[str] | None = None) -> None:
     def hacer_atomizar():
         antes = len(estado.borradores())
         paso(Atomizador(estado, Medido(proveedor(cfg), estado), canales), estado)
-        print(f"Atomizador: {len(estado.borradores()) - antes} borradores nuevos en la cola")
+        print(f"Atomizador: {len(estado.borradores()) - antes} borradores nuevos; en la cola, "
+              f"{len(estado.paquetes('pendiente'))} paquetes pendientes y {len(estado.paquetes('espera'))} en espera")
 
     try:
         if a.orden == "ingerir":
@@ -104,10 +109,18 @@ def main(argv: list[str] | None = None) -> None:
         elif a.orden == "cola":
             for b in estado.borradores("pendiente"):
                 v = revisar(b, REGLAS)
-                print(f"#{b.id} {b.canal} · {b.pieza} · libro: {b.libro or 'ninguno'} · guardián: {v.estado}")
+                marca = f" · {b.marca}" if b.marca else ""
+                print(f"#{b.id} {b.canal} · {b.pieza} · libro: {b.libro or 'ninguno'} · guardián: {v.estado}{marca}")
                 for m in v.motivos:
                     print(f"    {m}")
                 print(f"    {b.texto}\n")
+            if (n := len(estado.paquetes("espera"))):
+                print(f"Y {n} paquetes en espera: entran cuando termines con uno de los pendientes.")
+        elif a.orden == "editar":
+            v = cola.editar(estado.borrador(a.id), a.texto)
+            print(f"#{a.id} editado · guardián: {v.estado}")
+            for m in v.motivos:
+                print(f"    {m}")
         elif a.orden == "aprobar":
             cola.aprobar(estado.borrador(a.id))
             print(f"#{a.id} aprobado")
@@ -116,7 +129,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"#{a.id} descartado")
         elif a.orden == "publicado":
             cola.publicado(estado.borrador(a.id), a.url)
-            print(f"#{a.id} publicado en {a.url}")
+            print(f"#{a.id} aprobado y publicado en {a.url}")
         elif a.orden == "deshacer":
             print(f"#{a.id} vuelve a {cola.deshacer(estado.borrador(a.id))}")
         elif a.orden == "informe":

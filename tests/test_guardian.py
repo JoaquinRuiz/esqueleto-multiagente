@@ -9,7 +9,7 @@ def b(texto, canal="linkedin"):
 def test_nombrar_un_libro_sin_su_enlace_bloquea(registro):
     v = revisar(b("Lo explico en Agentes sin humo."), REGLAS)
     assert v.estado == "bloqueado"
-    assert v.motivos == ["enlace-exacto: nombra «Agentes sin humo» sin su enlace"]
+    assert v.motivos == ["enlace-exacto: falta el enlace del registro, tal cual, del libro que nombras"]
     assert revisar(b("Lo explico en Agentes sin humo: https://example.com/l?in"), REGLAS).estado == "ok"
 
 
@@ -32,3 +32,7 @@ def test_las_rayas_avisan_pero_no_bloquean():
 def test_nada_privado():
     assert revisar(b("escríbeme a alguien@example.com"), REGLAS).estado == "bloqueado"
     assert revisar(b("la clave es sk-" + "a" * 30), REGLAS).estado == "bloqueado"
+
+
+def test_sin_enlace_en_el_canal_no_se_exige(registro):
+    assert revisar(b("Lo explico en Agentes sin humo.", canal="whatsapp"), REGLAS).estado == "ok"

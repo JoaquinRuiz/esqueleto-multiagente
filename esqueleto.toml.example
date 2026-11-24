@@ -23,6 +23,8 @@ canales = ["x", "linkedin"]
 [cola]
 # usuario/repo donde abrir las PRs del canal github; vacío, solo deja el bloque en data/prs/.
 repo_github = ""
+# Paquetes (los borradores de una pieza) pendientes a la vez; el resto espera entero su turno.
+maximo_paquetes = 2
 
 # Un libro de ejemplo. Cada capítulo lleva su texto (o un resumen largo): es lo que embebe el mapa.
 [[libros]]
