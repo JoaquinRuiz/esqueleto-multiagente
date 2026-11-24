@@ -1,0 +1,47 @@
+# Cópialo a esqueleto.toml (que no va a git) y cámbialo a tu gusto. Las claves van en .env, nunca aquí.
+
+[proveedor]
+# claude-code (claude -p con CLAUDE_CODE_OAUTH_TOKEN en .env), ollama (en local) o falso (sin red ni tokens).
+nombre = "falso"
+# Para claude-code, un alias (sonnet, opus) o el id completo; para ollama, el nombre de `ollama list`.
+modelo = "sonnet"
+
+[mapa]
+# falso (cuenta palabras, para probar) u ollama (con el modelo de embeddings de abajo).
+embeddings = "falso"
+modelo = "bge-m3"
+# Sin umbral, el mapa no propone nada. Calíbralo con piezas cuyo libro ya sepas (mapa.calibrar).
+umbral = 0.30
+
+[ingesta]
+carpetas = ["ejemplos/posts"]
+base_url = "https://example.com/blog/"
+
+[atomizador]
+canales = ["x", "linkedin"]
+
+[cola]
+# usuario/repo donde abrir las PRs del canal github; vacío, solo deja el bloque en data/prs/.
+repo_github = ""
+
+# Un libro de ejemplo. Cada capítulo lleva su texto (o un resumen largo): es lo que embebe el mapa.
+[[libros]]
+id = "ejemplo"
+titulo = "Agentes sin humo: guía de ejemplo"
+corto = "Agentes sin humo"
+alias = ["el libro de los agentes"]
+
+[[libros.capitulos]]
+id = 1
+titulo = "El contrato de un agente"
+texto = "Un agente recibe un modelo y devuelve otro. El contrato, la entrada, la salida y el paso que deja rastro en el estado compartido."
+
+[[libros.capitulos]]
+id = 2
+titulo = "Reglas que bloquean"
+texto = "Un guardián con reglas en Python revisa cada borrador: enlaces exactos, longitud, datos privados. Lo bloqueado vuelve al modelo con sus motivos."
+
+# El registro de enlaces: el código los pone y el guardián exige que estén tal cual.
+[enlaces.ejemplo]
+x = "https://example.com/libro?utm_source=x"
+linkedin = "https://example.com/libro?utm_source=linkedin"
