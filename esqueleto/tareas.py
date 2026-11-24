@@ -3,7 +3,7 @@
 - El cerrojo (fcntl.flock) hace que nunca corran dos a la vez, ni la de launchd o cron con la que lanzas a mano.
 - Al despertar, el Mac tarda en tener red: se espera hasta diez minutos antes de que todo falle a la vez.
 - Un fallo pasajero (sin red, un tope de tiempo, un 5xx o un 429) se reintenta al minuto y a los dos minutos.
-- Los pasos son independientes: uno que falla avisa y el resto sigue.
+- Los pasos son independientes: cualquier fallo, también un 401, avisa y el resto sigue.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def avisar(paso, e: BaseException, log: Path | None = None) -> None:
                        capture_output=True, check=False)
 
 
-PASOS: list[Callable[[], object]] = []     # los rellena quien monta el sistema (ver cli.py)
+PASOS: list[Callable[[], object]] = []     # los rellena quien monta el sistema: en cli.py, ingerir, mapear y atomizar
 
 
 def diaria() -> None:
@@ -136,8 +136,6 @@ def diaria() -> None:
         esperar_red(maximo=timedelta(minutes=10))
         for paso in PASOS:                           # independientes
             try:
-                con_reintentos(paso)                 # solo lo pasajero
-            except ErrorPasajero as e:               # sin red, un tope o un 5xx
-                avisar(paso, e)
-            except Exception as e:                   # lo que no es pasajero también avisa, y el resto sigue
-                avisar(paso, e)
+                con_reintentos(paso)                 # reintenta solo lo pasajero
+            except Exception as e:                   # cualquier fallo, también un 401
+                avisar(paso, e)                      # y los demás pasos siguen
