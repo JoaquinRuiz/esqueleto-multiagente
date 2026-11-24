@@ -1,0 +1,17 @@
+# Fuera de git: los datos, los informes y las claves
+data/
+informes/
+.env
+esqueleto.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+
+# macOS
+.DS_Store

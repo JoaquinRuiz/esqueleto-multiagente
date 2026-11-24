@@ -1,0 +1,8 @@
+#!/bin/sh
+# Rechaza mensajes con atribución a Claude.
+msg_file="$1"
+if grep -qiE 'Co-Authored-By: *Claude|noreply@anthropic\.com|Generated with \[?Claude Code|Claude-Session:' "$msg_file"; then
+  echo "commit-msg: el mensaje contiene atribución a Claude. Quítala." >&2
+  exit 1
+fi
+exit 0
