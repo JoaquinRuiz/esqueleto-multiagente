@@ -40,6 +40,18 @@ Añadir una regla al guardián es todavía más corto: una función que recibe e
 
 Hay pocas reglas, pero se cumplen siempre. El enlace a un libro lo pone el código desde el registro y nunca el modelo. Lo que bloquea el guardián no se aprueba, y publicar lo hace una persona. Nada de `data/`, `informes/` ni `.env` entra en git, y las claves no se escriben ni se enseñan nunca: van en `.env`. Los hooks de `.githooks` lo comprueban en cada commit junto con el autor, y rechazan cualquier mensaje con atribución automática; actívalos con `git config core.hooksPath .githooks`.
 
+## Qué está probado de verdad
+
+Antes de publicarlo hice una llamada real con cada proveedor, con un post de ejemplo, solo el canal X y el mapa embebiendo con `bge-m3` en Ollama, que propuso el capítulo 2 del libro de ejemplo con una confianza de 0,76. Con `claude -p` (Claude Code 2.1.326, alias `sonnet`) fue una llamada de 10,6 segundos, con 820 tokens de entrada y 1216 de salida y 0,0154 USD estimados, que es lo que da `total_cost_usd` con la suscripción: una estimación del cliente, no lo que se factura. Con Ollama 0.40.16 y `qwen3:8b` fue una llamada de 24,5 segundos, con 278 tokens de entrada y 1097 de salida y sin coste, porque corre en local. En los dos casos el guardián dio el borrador por bueno a la primera. Los detalles y los comandos están en `docs/diario.md`.
+
+Hay tres cosas que solo están probadas con dobles en los tests, sin un fallo ni un servicio de verdad detrás: los reintentos de la diaria ante un fallo pasajero (sin red, un 5xx o un 429), `Aplazar` cuando la suscripción se queda sin cupo, y `abrir_pr` abriendo una PR con `gh`. El código está y sus tests pasan, pero si vas a depender de alguna de ellas, pruébala tú antes contra lo real.
+
+## Un ejercicio: el enlace en Markdown en X
+
+En la prueba real con `qwen3:8b`, el post de X salió con los enlaces en formato Markdown, como `[Enlace](https://example.com/blog/guardian-en-el-bucle/)` y `[Libro](https://example.com/libro?utm_source=x)`. X no entiende Markdown, así que quien lo leyera vería los corchetes y los paréntesis tal cual. Además, como el texto no nombraba el libro, la regla del enlace exacto no tenía nada que comprobar. El guardián lo dio por bueno porque ninguna de las cuatro reglas de ejemplo mira el formato, y con `claude -p` no pasó, así que es justo el tipo de fallo que solo aparece al cambiar de modelo.
+
+La regla que lo para no está escrita: te la dejo de ejercicio. Iría en `esqueleto/guardian.py`, junto a `largo_en_x`, como una función que recibe el `Borrador`, solo mira el canal `x` y devuelve el motivo si encuentra un enlace en Markdown, con su línea en `REGLAS` y la decisión de si bloquea o solo avisa. Antes de escribirla, escribe su test en `tests/test_guardian.py` con el texto que dio `qwen3:8b`, y otro con un enlace normal que tiene que pasar. Si además quieres comprobar que el modelo se corrige solo, en `tests/test_atomizador.py` puedes darle a `Falso` primero el texto con Markdown y después uno limpio, y ver que el motivo de tu regla llega al segundo prompt.
+
 ## Licencia
 
 MIT. Ver [LICENSE](LICENSE).
