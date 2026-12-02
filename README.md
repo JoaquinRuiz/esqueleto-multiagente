@@ -2,7 +2,7 @@
 
 Este repositorio es un sistema multiagente en Python reducido a lo esencial: siete agentes que trabajan sobre una sola base de datos SQLite, un guardián con reglas en Python puro dentro del bucle del agente que redacta y una cola donde una persona decide qué se publica. Es la versión genérica de un sistema que uso a diario para difundir contenido, sin nada de sus datos, sus textos ni sus claves, y está pensado para que lo copies, lo arranques en dos minutos y lo conviertas en el tuyo cambiando las fuentes, los canales y las reglas.
 
-Lo explico paso a paso en un vídeo de mi canal de YouTube, [@jokioki](https://www.youtube.com/@jokioki), donde enseño el sistema real del que sale, con sus cifras medidas. Más abajo tienes el enlace y los dos libros que lo acompañan.
+Lo explico paso a paso en [este vídeo](https://www.youtube.com/watch?v=gqRMlwKgyvM) de mi canal de YouTube, [@jokioki](https://www.youtube.com/@jokioki), donde enseño el sistema real del que sale, con sus cifras medidas. Más abajo tienes los dos libros que lo acompañan.
 
 La idea que lo sostiene es que los agentes no se hablan entre sí. Cada uno lee del estado lo que le toca, hace su trabajo y deja rastro de lo que hizo, de forma que si un paso se corta a medias se retoma sin repetir nada y todo lo que ha pasado se puede consultar con una línea de SQL. Solo un agente usa un modelo de lenguaje grande para redactar, otro usa un modelo local para embeber texto, y los otros cinco son Python normal, porque la mayor parte de un sistema así no necesita inteligencia artificial sino buenas tuberías.
 
@@ -56,7 +56,7 @@ La regla que lo para no está escrita: te la dejo de ejercicio. Iría en `esquel
 
 ## El vídeo y los libros
 
-Este esqueleto acompaña a un vídeo de mi canal de YouTube, [@jokioki](https://www.youtube.com/@jokioki), en el que cuento cómo montar un sistema multiagente en Python con el sistema real que uso a diario: los siete agentes, el guardián dentro del bucle y una toma grabada de principio a fin con sus llamadas, sus tokens y lo que paró el guardián. Si te interesa ver código, terminal y mediciones en vez de teoría, [suscríbete al canal](https://www.youtube.com/@jokioki?sub_confirmation=1).
+Este esqueleto acompaña a [este vídeo](https://www.youtube.com/watch?v=gqRMlwKgyvM) de mi canal de YouTube, [@jokioki](https://www.youtube.com/@jokioki), en el que cuento cómo montar un sistema multiagente en Python con el sistema real que uso a diario: los siete agentes, el guardián dentro del bucle y una toma grabada de principio a fin con sus llamadas, sus tokens y lo que paró el guardián. Si te interesa ver código, terminal y mediciones en vez de teoría, [suscríbete al canal](https://www.youtube.com/@jokioki?sub_confirmation=1).
 
 Si quieres ir más allá del esqueleto, he escrito dos libros. «Del vibe coding al Spec-Driven Development» es para quien ya programa con agentes y quiere pasar de pedir cosas al azar a trabajar con especificaciones que el agente cumple y que se pueden comprobar, que es justo lo que hace el guardián con sus reglas: [lo tienes en Amazon](https://amzn.eu/d/04s5f4hW). «El motor de la Inteligencia Artificial» explica qué pasa por dentro de un modelo, desde los tokens hasta los embeddings y el contexto, que es lo que usa el mapa para proponer un capítulo y lo que cuesta cada llamada del atomizador: [lo tienes en Amazon](https://amzn.eu/d/083CTN3U).
 
