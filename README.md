@@ -4,6 +4,8 @@ Este repositorio es un sistema multiagente en Python reducido a lo esencial: sie
 
 Lo explico paso a paso en [este vídeo](https://www.youtube.com/watch?v=gqRMlwKgyvM) de mi canal de YouTube, [@jokioki](https://www.youtube.com/@jokioki), donde enseño el sistema real del que sale, con sus cifras medidas. Más abajo tienes los dos libros que lo acompañan.
 
+[![Así se monta un sistema agéntico personal (tutorial Python), en YouTube](https://img.youtube.com/vi/gqRMlwKgyvM/maxresdefault.jpg)](https://www.youtube.com/watch?v=gqRMlwKgyvM)
+
 La idea que lo sostiene es que los agentes no se hablan entre sí. Cada uno lee del estado lo que le toca, hace su trabajo y deja rastro de lo que hizo, de forma que si un paso se corta a medias se retoma sin repetir nada y todo lo que ha pasado se puede consultar con una línea de SQL. Solo un agente usa un modelo de lenguaje grande para redactar, otro usa un modelo local para embeber texto, y los otros cinco son Python normal, porque la mayor parte de un sistema así no necesita inteligencia artificial sino buenas tuberías.
 
 ## Los siete agentes
