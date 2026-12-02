@@ -40,7 +40,7 @@ Añadir una regla al guardián es todavía más corto: una función que recibe e
 
 ## Lo que no se negocia
 
-Hay pocas reglas, pero se cumplen siempre. El enlace a un libro lo pone el código desde el registro y nunca el modelo. Lo que bloquea el guardián no se aprueba, y publicar lo hace una persona. Nada de `data/`, `informes/` ni `.env` entra en git, y las claves no se escriben ni se enseñan nunca: van en `.env`. Los hooks de `.githooks` lo comprueban en cada commit junto con el autor, y rechazan cualquier mensaje con atribución automática; actívalos con `git config core.hooksPath .githooks`.
+Hay pocas reglas, pero se cumplen siempre. El enlace a un libro lo pone el código desde el registro y nunca el modelo. Lo que bloquea el guardián no se aprueba, y publicar lo hace una persona. Nada de `data/`, `informes/` ni `.env` entra en git, y las claves no se escriben ni se enseñan nunca: van en `.env`.
 
 ## Qué está probado de verdad
 
